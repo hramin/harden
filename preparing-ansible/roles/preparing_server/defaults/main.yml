@@ -1,0 +1,198 @@
+---
+# Pre-run OS selector & supported map
+target_os: "ubuntu_22.04"
+supported_target_os_map:
+  ubuntu_22.04:
+    family: Debian
+    distro: Ubuntu
+    major: "22"
+  ubuntu_24.04:
+    family: Debian
+    distro: Ubuntu
+    major: "24"
+  ubuntu_26.04:
+    family: Debian
+    distro: Ubuntu
+    major: "26"
+  rocky_8:
+    family: RedHat
+    distro: Rocky
+    major: "8"
+  rocky_9:
+    family: RedHat
+    distro: Rocky
+    major: "9"
+  oracle_8:
+    family: RedHat
+    distro: OracleLinux
+    major: "8"
+  oracle_9:
+    family: RedHat
+    distro: OracleLinux
+    major: "9"
+
+# Workload profile: docker (default) | kubernetes | base
+workload_profile: "docker"
+
+# Default SSH management user & authentication policy
+ssh_default_user: "irisa"
+ssh_default_group: "irisa"
+ssh_key_only_auth: false
+sshd_config:
+  Port: "{{ ansible_port | default(22) }}"
+  ListenAddress: "0.0.0.0"
+  PermitRootLogin: "no"
+  MaxSessions: 10
+  AllowUsers:
+    - "{{ ssh_default_user }}"
+  AllowGroups:
+    - "{{ ssh_default_group }}"
+    - "root"
+
+# Firewall defaults (zero-breakage non-destructive iptables)
+iptables:
+  extra_trusted_interfaces: []
+  trusted_ips: []
+  trusted_cidrs: []
+  allowed_ports: []
+
+# Kubernetes profile defaults
+k8s_role: "all"
+k8s_cluster_cidrs: []
+k8s_apiserver_allowed_cidrs: []
+k8s_pod_cidr: ""
+k8s_service_cidr: ""
+k8s_trusted_interfaces:
+  - cni0
+  - flannel.1
+  - vxlan.calico
+  - cali+
+  - tunl0
+  - cilium+
+  - kube-ipvs0
+k8s_nodeport_enabled: true
+k8s_nodeport_range: "30000:32767"
+k8s_nodeport_ports: []
+k8s_nodeport_allowed_cidrs: []
+
+# Docker profile defaults
+docker_trusted_interfaces:
+  - docker0
+  - br-+
+  - docker_gwbridge
+docker_manage_docker_user: true
+docker_restrict_external_ports: true
+docker_configure_daemon: false
+docker_daemon_config:
+  live-restore: true
+  log-driver: "json-file"
+  log-opts:
+    max-size: "50m"
+    max-file: "3"
+
+# Fail2ban defaults
+fail2ban:
+  bantime: "10m"
+  findtime: "10m"
+  maxretry: 5
+  ignoreip: []
+
+# Session & account defaults
+timeout_time: 600
+password_max_day: 120
+password_min_day: 7
+
+# Workload-aware resource limits (production-safe; overridable)
+limit_nofile_soft: "{{ 1048576 if workload_profile in ['kubernetes', 'docker'] else 65535 }}"
+limit_nofile_hard: "{{ 1048576 if workload_profile in ['kubernetes', 'docker'] else 65535 }}"
+limit_nproc_soft: "{{ 65535 if workload_profile in ['kubernetes', 'docker'] else 4096 }}"
+limit_nproc_hard: "{{ 65535 if workload_profile in ['kubernetes', 'docker'] else 8192 }}"
+
+# Workload-aware mount hardening (auto-disabled for K8s/Docker to avoid runtime breakage)
+mount_proc_hidepid: "{{ workload_profile == 'base' }}"
+mount_tmp_noexec: "{{ workload_profile == 'base' }}"
+hide_pid: 2
+process_group: "root"
+
+# Sysctl / network defaults
+disable_ipv6: true
+
+# DNS (systemd-resolved)
+dns_servers: "1.1.1.1 9.9.9.9"
+fallback_dns_servers: "8.8.8.8 1.0.0.1"
+dnssec: "allow-downgrade"
+dns_over_tls: "opportunistic"
+
+# Auditd defaults
+auditd_apply_audit_rules: true
+auditd_immutable: false
+auditd_action_mail_acct: "root"
+auditd_admin_space_left_action: "suspend"
+auditd_disk_error_action: "suspend"
+auditd_disk_full_action: "suspend"
+auditd_max_log_file: 8
+auditd_max_log_file_action: "keep_logs"
+auditd_mode: 1
+auditd_num_logs: 5
+auditd_space_left: 75
+auditd_space_left_action: "email"
+grub_audit_cmdline: "audit=1"
+grub_audit_backlog_cmdline: "audit_backlog_limit=8192"
+
+# Compilers to restrict
+compilers:
+  - as
+  - cargo
+  - cc
+  - cc-[0-9]*
+  - clang-[0-9]*
+  - gcc
+  - gcc-[0-9]*
+  - go
+  - make
+  - rustc
+
+# Kernel module blocklists (squashfs is opt-in via disable_squashfs)
+disable_squashfs: false
+block_blacklisted: false
+fs_modules_blocklist:
+  - cramfs
+  - freevxfs
+  - hfs
+  - hfsplus
+  - jffs2
+  - udf
+  - vfat
+misc_modules_blocklist:
+  - bluetooth
+  - bnep
+  - btusb
+  - can
+  - cpia2
+  - firewire-core
+  - floppy
+  - n_hdlc
+  - net-pf-31
+  - pcspkr
+  - soundcore
+  - thunderbolt
+  - usb-midi
+  - usb-storage
+  - uvcvideo
+  - v4l2_common
+net_modules_blocklist:
+  - atm
+  - dccp
+  - sctp
+  - rds
+  - tipc
+
+# Packages & Lynis
+extra_packages: []
+lynis_install: true
+lynis_version: "3.1.1"
+lynis_name: "lynis-{{ lynis_version }}"
+lynis_tarball_url: "https://downloads.cisofy.com/lynis/{{ lynis_name }}.tar.gz"
+lynis_tarball_unpackdest: "/opt"
+lynis_tarball_unpackdest_dir: "{{ lynis_tarball_unpackdest }}/lynis"
+lynis_tarball_dest: "{{ lynis_tarball_unpackdest_dir }}/{{ lynis_name }}.tar.gz"

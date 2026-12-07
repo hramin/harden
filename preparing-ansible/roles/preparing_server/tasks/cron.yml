@@ -1,0 +1,54 @@
+---
+- name: Check /etc/crontab existence
+  become: true
+  ansible.builtin.stat:
+    path: /etc/crontab
+  register: crontab_file
+
+- name: Restrict /etc/crontab permissions to root
+  become: true
+  ansible.builtin.file:
+    path: /etc/crontab
+    state: file
+    owner: root
+    group: root
+    mode: '0600'
+  when: crontab_file.stat.exists
+
+- name: Restrict cron directories to root
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - /etc/cron.hourly
+    - /etc/cron.daily
+    - /etc/cron.weekly
+    - /etc/cron.monthly
+    - /etc/cron.d
+
+- name: Remove /etc/cron.deny and /etc/at.deny
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/cron.deny
+    - /etc/at.deny
+
+- name: Restrict cron and at to authorized users via allow files
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: touch
+    owner: root
+    group: root
+    mode: '0600'
+    modification_time: preserve
+    access_time: preserve
+  loop:
+    - /etc/at.allow
+    - /etc/cron.allow

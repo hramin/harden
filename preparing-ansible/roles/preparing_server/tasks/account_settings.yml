@@ -1,0 +1,24 @@
+---
+- name: Set password maximum expiration days in /etc/login.defs
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: '^PASS_MAX_DAYS\s+'
+    line: "PASS_MAX_DAYS {{ password_max_day }}"
+    state: present
+
+- name: Set password minimum days in /etc/login.defs
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: '^PASS_MIN_DAYS\s+'
+    line: "PASS_MIN_DAYS {{ password_min_day }}"
+    state: present
+
+- name: Set default user UMASK in /etc/login.defs
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: '^UMASK\s+'
+    line: "UMASK 077"
+    state: present

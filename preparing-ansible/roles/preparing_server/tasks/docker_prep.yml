@@ -1,0 +1,88 @@
+---
+# Docker host optimizations (runs when workload_profile == 'docker').
+- name: Docker | Persist required kernel modules
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/docker.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      # Loaded at boot for Docker container networking
+      overlay
+      br_netfilter
+
+- name: Docker | Load br_netfilter and overlay kernel modules
+  become: true
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - br_netfilter
+    - overlay
+
+- name: Docker | Apply container host sysctls
+  become: true
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    state: present
+    sysctl_file: /etc/sysctl.d/99-docker.conf
+    reload: true
+    ignoreerrors: true
+  loop:
+    - { key: "net.ipv4.ip_forward", value: "1" }
+    - { key: "net.bridge.bridge-nf-call-iptables", value: "1" }
+    - { key: "net.bridge.bridge-nf-call-ip6tables", value: "1" }
+    - { key: "fs.inotify.max_user_watches", value: "524288" }
+    - { key: "vm.max_map_count", value: "262144" }
+
+- name: Docker | Ensure /etc/docker directory exists
+  become: true
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  when: docker_configure_daemon | bool
+
+- name: Docker | Check existing /etc/docker/daemon.json
+  become: true
+  ansible.builtin.stat:
+    path: /etc/docker/daemon.json
+  register: docker_daemon_json_stat
+  when: docker_configure_daemon | bool
+
+- name: Docker | Read existing /etc/docker/daemon.json for non-destructive merge
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: docker_daemon_json_raw
+  when:
+    - docker_configure_daemon | bool
+    - docker_daemon_json_stat.stat.exists
+    - docker_daemon_json_stat.stat.size > 0
+
+- name: Docker | Merge log-rotation and live-restore into /etc/docker/daemon.json
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+    content: >-
+      {{
+        (
+          (
+            (docker_daemon_json_raw.content | b64decode | from_json)
+            if (docker_daemon_json_raw is defined and docker_daemon_json_raw.content is defined)
+            else {}
+          )
+          | combine(docker_daemon_config, recursive=true)
+        )
+        | to_nice_json
+      }}
+  when: docker_configure_daemon | bool
+  notify: Restart docker

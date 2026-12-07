@@ -1,0 +1,84 @@
+# {{ ansible_managed }}
+# Hardened sshd_config — Ubuntu 22.04–26.04 LTS & Rocky/Oracle Linux 8/9
+# Directives are placed BEFORE Include so cloud-init / distro drop-ins cannot
+# override PermitRootLogin or PasswordAuthentication (OpenSSH first-match wins).
+{% set _cfg = sshd_config | default({}, true) %}
+{% set _port = (_cfg.Port | default(ansible_port | default(22))) | string | trim %}
+{% set _raw_users = _cfg.AllowUsers | default([ssh_default_user | default('irisa')], true) %}
+{% set _users_list = [_raw_users] if _raw_users is string else _raw_users %}
+{% set _safe_users = _users_list | reject('equalto', 'root') | list %}
+{% set _raw_groups = _cfg.AllowGroups | default([ssh_default_group | default('irisa'), 'root'], true) %}
+{% set _groups_list = [_raw_groups] if _raw_groups is string else _raw_groups %}
+
+# ── Network ────────────────────────────────────────────────────────────────────
+Port {{ _port }}
+ListenAddress {{ _cfg.ListenAddress | default('0.0.0.0') }}
+AddressFamily inet
+
+# ── Host Keys (Ed25519 + ECDSA) ────────────────────────────────────────────────
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+
+# ── Cryptography (OpenSSH 8.0–10.x compatible) ─────────────────────────────────
+KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256
+
+# ── Logging ────────────────────────────────────────────────────────────────────
+SyslogFacility AUTH
+LogLevel VERBOSE
+
+# ── Authentication ─────────────────────────────────────────────────────────────
+LoginGraceTime 30
+PermitRootLogin no
+StrictModes yes
+MaxAuthTries 3
+MaxSessions {{ _cfg.MaxSessions | default(10) }}
+
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+
+IgnoreRhosts yes
+HostbasedAuthentication no
+
+PasswordAuthentication {{ 'no' if (ssh_key_only_auth | default(false) | bool) else 'yes' }}
+PermitEmptyPasswords no
+KbdInteractiveAuthentication no
+
+KerberosAuthentication no
+GSSAPIAuthentication no
+UsePAM yes
+
+# ── Forwarding / Tunnelling ────────────────────────────────────────────────────
+AllowAgentForwarding no
+AllowTcpForwarding no
+GatewayPorts no
+X11Forwarding no
+PermitTunnel no
+
+# ── Session Hardening ──────────────────────────────────────────────────────────
+PrintMotd no
+TCPKeepAlive no
+Compression no
+ClientAliveInterval 300
+ClientAliveCountMax 2
+MaxStartups 10:30:60
+
+# ── Legal Banner ───────────────────────────────────────────────────────────────
+Banner /etc/issue
+
+# ── Environment & Subsystems ───────────────────────────────────────────────────
+AcceptEnv LANG LC_*
+PermitUserEnvironment no
+Subsystem sftp internal-sftp
+
+# ── Access Control (root excluded from AllowUsers, retained in AllowGroups) ────
+{% if _safe_users | length > 0 %}
+AllowUsers {{ _safe_users | join(' ') }}
+{% endif %}
+{% if _groups_list | length > 0 %}
+AllowGroups {{ _groups_list | join(' ') }}
+{% endif %}
+
+# Drop-ins loaded last so hardened directives above always take precedence
+Include /etc/ssh/sshd_config.d/*.conf

@@ -1,0 +1,20 @@
+---
+- name: Deploy /etc/security/limits.conf
+  become: true
+  ansible.builtin.template:
+    src: limits.conf.j2
+    dest: /etc/security/limits.conf
+    backup: true
+    mode: '0644'
+    owner: root
+    group: root
+
+- name: Deploy /etc/systemd/coredump.conf
+  become: true
+  ansible.builtin.template:
+    src: coredump.conf.j2
+    dest: /etc/systemd/coredump.conf
+    backup: true
+    mode: '0644'
+    owner: root
+    group: root

@@ -1,0 +1,100 @@
+---
+# Global defaults — override per group or host in inventories/host.yaml.
+
+# Target OS selector (validated against host OS family in preflight).
+# Valid: ubuntu_22.04 | ubuntu_24.04 | ubuntu_26.04 | rocky_8 | rocky_9 | oracle_8 | oracle_9 | auto
+target_os: "ubuntu_22.04"
+
+# Workload profile controlling firewall chains, sysctls, limits, and mounts.
+# Valid: docker (default) | kubernetes | base
+workload_profile: "docker"
+
+# Management SSH user and authentication policy.
+# Password login stays enabled initially (ssh_key_only_auth: false) to prevent lockout;
+# set ssh_key_only_auth: true once SSH keys are confirmed on 'irisa' to enforce key-only auth.
+ssh_default_user: "irisa"
+ssh_default_group: "irisa"
+ssh_key_only_auth: false
+
+sshd_config:
+  Port: "{{ ansible_port | default(22) }}"  # SSH daemon port (preserved automatically in firewall)
+  ListenAddress: "0.0.0.0"                  # IPv4 listen address
+  PermitRootLogin: "no"                     # Direct root SSH login is always disabled
+  MaxSessions: 10                           # Concurrent SSH sessions per connection
+  AllowUsers:
+    - "{{ ssh_default_user }}"              # Allowed SSH users ('root' is excluded)
+  AllowGroups:
+    - "{{ ssh_default_group }}"
+    - "root"                                # 'root' retained in AllowGroups per policy
+
+# Non-destructive iptables firewall (manages only HARDEN_MANGLE, HARDEN_INPUT, and DOCKER-USER).
+# Never flushes nat, FORWARD, DOCKER*, KUBE-*, or CNI-* chains. SSH and loopback are always allowed.
+iptables:
+  # Additional trusted interfaces (lo + profile Docker/CNI interfaces are added automatically).
+  extra_trusted_interfaces: []
+  #   - "eth1"
+
+  # Single admin IPs granted unrestricted access.
+  trusted_ips: []
+  #   - "192.0.2.50"
+
+  # Subnets/CIDRs granted unrestricted access.
+  trusted_cidrs: []
+  #   - "10.0.0.0/24"
+
+  # Open host/published ports. Always quote ranges in YAML so colons are not parsed as numbers.
+  # Formats: 80 | "443/tcp" | "53/udp" | "53/both" | "8000:8010/tcp" | { port: 8080, proto: tcp, source: "192.0.2.0/24" }
+  allowed_ports: []
+  #   - 80
+  #   - "8000:8010/tcp"
+  #   - { port: 8080, proto: tcp, source: "10.0.0.0/24" }
+
+# Docker profile options (active when workload_profile == 'docker').
+docker_manage_docker_user: true        # Manage DOCKER-USER non-destructively (preserves container networks)
+docker_restrict_external_ports: true   # Drop external access to published ports unless in trusted/allowed_ports
+docker_configure_daemon: false         # Set true to merge log-rotation and live-restore into /etc/docker/daemon.json
+docker_daemon_config:
+  live-restore: true
+  log-driver: "json-file"
+  log-opts:
+    max-size: "50m"
+    max-file: "3"
+
+# Kubernetes profile options (active when workload_profile == 'kubernetes').
+k8s_role: "all"                        # Node role: master | worker | all
+k8s_cluster_cidrs: []                  # Internal cluster CIDRs allowed for control-plane/kubelet/CNI ports
+#   - "10.0.0.0/24"
+k8s_apiserver_allowed_cidrs: []        # Optional extra admin/kubectl CIDRs for TCP 6443
+k8s_pod_cidr: ""                       # Optional Pod CIDR (e.g. "10.244.0.0/16")
+k8s_service_cidr: ""                   # Optional Service CIDR (e.g. "10.96.0.0/12")
+k8s_nodeport_enabled: true             # Open NodePorts on worker/all nodes
+k8s_nodeport_range: "30000:32767"      # NodePort range (set "" to allow only k8s_nodeport_ports)
+k8s_nodeport_ports: []                 # Optional custom NodePorts or sub-ranges (e.g. [30080, "31000:31050/tcp"])
+k8s_nodeport_allowed_cidrs: []         # Empty = open to any source; set CIDRs to restrict NodePort access
+
+# Fail2ban SSH brute-force protection (127.0.0.1/8 and ::1 are always ignored).
+fail2ban:
+  bantime: "10m"
+  findtime: "10m"
+  maxretry: 5
+  ignoreip: []
+  #   - "192.0.2.50"
+
+# Shell timeout, password aging, DNS, auditd, and kernel options.
+timeout_time: 600                      # Idle shell timeout in seconds
+password_max_day: 120                  # PASS_MAX_DAYS in /etc/login.defs
+password_min_day: 7                    # PASS_MIN_DAYS in /etc/login.defs
+
+dns_servers: "1.1.1.1 9.9.9.9"         # Primary DNS for systemd-resolved (enabled by default on Ubuntu)
+fallback_dns_servers: "8.8.8.8 1.0.0.1"
+dnssec: "allow-downgrade"
+dns_over_tls: "opportunistic"
+
+auditd_apply_audit_rules: true         # Deploy /etc/audit/rules.d/hardening.rules
+auditd_immutable: false                # Opt-in: set true to append '-e 2' (locks rules until reboot)
+disable_ipv6: true                     # Disable IPv6 via sysctl
+disable_squashfs: false                # Opt-in: keep false on Ubuntu when Snap is used
+block_blacklisted: false               # Opt-in: hard-disable all modprobe-blacklisted modules
+extra_packages: []                     # Optional extra OS packages to install
+lynis_install: true                    # Install Lynis under /opt/lynis (idempotent)
+lynis_version: "3.1.1"

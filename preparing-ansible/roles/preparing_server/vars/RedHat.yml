@@ -1,0 +1,53 @@
+---
+# Rocky Linux 8/9 & Oracle Linux 8/9
+os_ssh_service: "sshd"
+os_conflicting_firewall_service: "firewalld"
+os_update_cracklib_cmd: "create-cracklib-dict /usr/share/dict/passwords /usr/share/dict/passwords.local"
+os_manage_systemd_resolved_default: false
+
+os_packages:
+  - sudo
+  - chrony
+  - iptables
+  - audit
+  - audit-libs
+  - libpwquality
+  - cracklib
+  - cracklib-dicts
+  - cronie
+  - sysstat
+  - tcpdump
+  - curl
+  - wget
+  - vim-enhanced
+  - nano
+  - bash-completion
+  - net-tools
+  - bind-utils
+  - unzip
+  - jq
+  - logrotate
+  - xz
+  - policycoreutils-python-utils
+
+# Installed opportunistically when EPEL is enabled (never fails air-gapped/no-EPEL hosts)
+os_optional_packages:
+  - fail2ban
+
+# rsync and git intentionally kept for Ansible & operations
+os_packages_blocklist:
+  - autofs
+  - avahi
+  - avahi-autoipd
+  - rpcbind
+  - rsh
+  - rsh-server
+  - talk
+  - talk-server
+  - telnet
+  - telnet-server
+  - tftp
+  - tftp-server
+  - xinetd
+  - ypbind
+  - ypserv

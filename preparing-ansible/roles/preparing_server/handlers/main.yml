@@ -1,0 +1,105 @@
+---
+- name: Reload and restart ssh socket
+  become: true
+  ansible.builtin.systemd:
+    name: ssh.socket
+    daemon_reload: true
+    state: restarted
+  notify: Restart ssh
+
+- name: Restart ssh
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ os_ssh_service }}"
+    state: restarted
+
+- name: Apply hardening iptables
+  become: true
+  ansible.builtin.command: /usr/local/sbin/apply-hardening-iptables.sh
+  changed_when: true
+
+- name: Restart fail2ban
+  become: true
+  ansible.builtin.systemd:
+    name: fail2ban
+    state: restarted
+    enabled: true
+  register: fail2ban_restart
+  failed_when:
+    - fail2ban_restart is failed
+    - "'Could not find the requested service' not in (fail2ban_restart.msg | default(''))"
+
+# Generate auditd rules before restarting auditd (critical when auditd_immutable is enabled)
+- name: Generate auditd rules
+  become: true
+  ansible.builtin.command: augenrules --load
+  changed_when: true
+
+# auditd refuses normal systemd stop/restart (RefuseManualStop=yes); legacy service script is required
+- name: Restart auditd  # noqa: command-instead-of-module
+  become: true
+  ansible.builtin.command: service auditd restart
+  changed_when: true
+
+- name: Update grub
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if command -v update-grub >/dev/null 2>&1; then
+      update-grub
+    elif command -v grub2-mkconfig >/dev/null 2>&1; then
+      if [ -d /sys/firmware/efi ] && [ -e /etc/grub2-efi.cfg ]; then
+        grub2-mkconfig -o "$(readlink -f /etc/grub2-efi.cfg)"
+      elif [ -e /etc/grub2.cfg ]; then
+        grub2-mkconfig -o "$(readlink -f /etc/grub2.cfg)"
+      elif [ -f /boot/grub2/grub.cfg ]; then
+        grub2-mkconfig -o /boot/grub2/grub.cfg
+      fi
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Restart systemd-journald
+  become: true
+  ansible.builtin.systemd:
+    name: systemd-journald
+    state: restarted
+
+- name: Restart systemd-resolved
+  become: true
+  ansible.builtin.systemd:
+    name: systemd-resolved
+    state: restarted
+  register: resolved_restart
+  failed_when:
+    - resolved_restart is failed
+    - "'Could not find the requested service' not in (resolved_restart.msg | default(''))"
+
+- name: Update cracklib
+  become: true
+  ansible.builtin.command: "{{ os_update_cracklib_cmd }}"
+  changed_when: true
+
+- name: Restart docker
+  become: true
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted
+  register: docker_restart
+  failed_when:
+    - docker_restart is failed
+    - "'Could not find the requested service' not in (docker_restart.msg | default(''))"
+
+- name: Apt autoclean
+  become: true
+  ansible.builtin.apt:
+    autoclean: true
+  when: ansible_os_family == 'Debian'
+
+- name: Apt autoremove
+  become: true
+  ansible.builtin.apt:
+    autoremove: true
+    purge: true
+  when: ansible_os_family == 'Debian'

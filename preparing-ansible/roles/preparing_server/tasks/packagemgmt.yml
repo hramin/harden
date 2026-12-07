@@ -1,0 +1,53 @@
+---
+- name: Configure hardened APT settings on Ubuntu/Debian
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/apt/apt.conf.d/98-hardening-ubuntu
+    mode: '0644'
+    state: present
+    create: true
+    line: "{{ item }}"
+  loop:
+    - 'Acquire::AllowDowngradeToInsecureRepositories "false";'
+    - 'Acquire::AllowInsecureRepositories "false";'
+    - 'APT::Get::AllowUnauthenticated "false";'
+    - 'APT::Get::AutomaticRemove "true";'
+    - 'APT::Install-Recommends "false";'
+    - 'APT::Install-Suggests "false";'
+    - 'APT::Periodic::AutocleanInterval "7";'
+    - 'APT::Sandbox::Seccomp "1";'
+    - 'Unattended-Upgrade::Remove-Unused-Dependencies "true";'
+  when: ansible_os_family == 'Debian'
+
+- name: Update APT cache
+  become: true
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 1800
+  notify:
+    - Apt autoclean
+    - Apt autoremove
+  when: ansible_os_family == 'Debian'
+
+- name: Safe upgrade APT packages
+  become: true
+  ansible.builtin.apt:
+    upgrade: safe
+  when: ansible_os_family == 'Debian'
+
+- name: Enforce GPG signature verification in DNF on Rocky/Oracle Linux
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/dnf/dnf.conf
+    regexp: '^#?\s*gpgcheck\s*='
+    line: 'gpgcheck=1'
+    state: present
+  when: ansible_os_family == 'RedHat'
+
+- name: Upgrade packages with DNF on Rocky/Oracle Linux  # noqa: package-latest
+  become: true
+  ansible.builtin.dnf:
+    name: '*'
+    state: latest
+    update_cache: true
+  when: ansible_os_family == 'RedHat'

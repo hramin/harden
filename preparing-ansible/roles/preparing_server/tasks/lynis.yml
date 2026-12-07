@@ -1,0 +1,58 @@
+---
+- name: Create Lynis directory
+  become: true
+  ansible.builtin.file:
+    path: "{{ lynis_tarball_unpackdest_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  when: lynis_install | bool
+  tags:
+    - lynis
+
+- name: Check whether Lynis is already installed
+  become: true
+  ansible.builtin.stat:
+    path: "{{ lynis_tarball_unpackdest_dir }}/lynis"
+  register: lynis_bin
+  when: lynis_install | bool
+  tags:
+    - lynis
+
+- name: Download Lynis release tarball
+  become: true
+  ansible.builtin.get_url:
+    url: "{{ lynis_tarball_url }}"
+    dest: "{{ lynis_tarball_dest }}"
+    mode: '0644'
+    force: false
+    validate_certs: true
+  when:
+    - lynis_install | bool
+    - not lynis_bin.stat.exists
+  tags:
+    - lynis
+
+- name: Unpack Lynis release tarball
+  become: true
+  ansible.builtin.unarchive:
+    dest: "{{ lynis_tarball_unpackdest }}"
+    src: "{{ lynis_tarball_dest }}"
+    remote_src: true
+  when:
+    - lynis_install | bool
+    - not lynis_bin.stat.exists
+  tags:
+    - lynis
+
+- name: Remove Lynis temporary tarball
+  become: true
+  ansible.builtin.file:
+    path: "{{ lynis_tarball_dest }}"
+    state: absent
+  when:
+    - lynis_install | bool
+    - not lynis_bin.stat.exists
+  tags:
+    - lynis

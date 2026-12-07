@@ -1,0 +1,64 @@
+---
+- name: Validate target_os, workload_profile, and k8s_role parameters
+  ansible.builtin.assert:
+    that:
+      - target_os == 'auto' or target_os in supported_target_os_map
+      - workload_profile in ['base', 'kubernetes', 'docker']
+      - k8s_role in ['master', 'worker', 'all']
+    fail_msg: >-
+      Invalid configuration: target_os='{{ target_os }}'
+      (supported: auto, {{ supported_target_os_map.keys() | list | join(', ') }}),
+      workload_profile='{{ workload_profile }}' (docker|kubernetes|base),
+      k8s_role='{{ k8s_role }}' (master|worker|all).
+
+- name: Verify host OS family is supported
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family in ['Debian', 'RedHat']
+    fail_msg: >-
+      Unsupported host OS family '{{ ansible_os_family }}' ({{ ansible_distribution }} {{ ansible_distribution_version }}).
+      Supported families: Debian (Ubuntu 22.04–26.04 LTS) and RedHat (Rocky/Oracle Linux 8/9).
+
+- name: Verify selected target_os family matches actual host OS family
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == supported_target_os_map[target_os].family
+    fail_msg: >-
+      target_os mismatch on {{ inventory_hostname }}: selected target_os='{{ target_os }}'
+      expects OS family '{{ supported_target_os_map[target_os].family }}', but host reports
+      '{{ ansible_os_family }}' ({{ ansible_distribution }} {{ ansible_distribution_version }}).
+  when: target_os != 'auto'
+
+- name: Look up management user on target host before SSH lockdown
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ssh_default_user }}"
+    fail_key: false
+
+- name: Abort if management user does not exist (prevents SSH lockout)
+  ansible.builtin.assert:
+    that:
+      - ssh_default_user in (ansible_facts.getent_passwd | default({}))
+    fail_msg: >-
+      Management user '{{ ssh_default_user }}' does not exist on {{ inventory_hostname }}.
+      Create '{{ ssh_default_user }}' with sudo privileges before applying SSH restrictions.
+
+- name: Check authorized_keys for management user when ssh_key_only_auth is enabled
+  become: true
+  ansible.builtin.stat:
+    path: "{{ ansible_facts.getent_passwd[ssh_default_user][4] }}/.ssh/authorized_keys"
+  register: mgmt_user_auth_keys
+  when: ssh_key_only_auth | bool
+
+- name: Abort if ssh_key_only_auth is true without a non-empty authorized_keys file
+  ansible.builtin.assert:
+    that:
+      - mgmt_user_auth_keys.stat.exists
+      - mgmt_user_auth_keys.stat.size > 0
+    fail_msg: >-
+      ssh_key_only_auth is true, but {{ ansible_facts.getent_passwd[ssh_default_user][4] }}/.ssh/authorized_keys
+      is missing or empty on {{ inventory_hostname }}. Install an SSH public key first to prevent lockout.
+  when: ssh_key_only_auth | bool
+
+- name: Load OS-family variables
+  ansible.builtin.include_vars: "{{ ansible_os_family }}.yml"

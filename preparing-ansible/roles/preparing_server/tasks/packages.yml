@@ -1,0 +1,75 @@
+---
+- name: Install required OS security and operations packages
+  become: true
+  ansible.builtin.package:
+    name: "{{ os_packages + (extra_packages | default([], true)) }}"
+    state: present
+
+- name: Attempt optional OS packages (e.g. fail2ban when EPEL is enabled)
+  become: true
+  ansible.builtin.package:
+    name: "{{ os_optional_packages }}"
+    state: present
+  register: optional_pkg_install
+  failed_when: false
+  when: os_optional_packages | default([], true) | length > 0
+
+- name: Purge blocklisted packages on Ubuntu/Debian
+  become: true
+  ansible.builtin.apt:
+    name: "{{ os_packages_blocklist }}"
+    state: absent
+    purge: true
+  register: apt_purge
+  failed_when:
+    - apt_purge is failed
+    - "'No package' not in (apt_purge.msg | default(''))"
+  when: ansible_os_family == 'Debian'
+
+- name: Remove blocklisted packages on Rocky/Oracle Linux
+  become: true
+  ansible.builtin.dnf:
+    name: "{{ os_packages_blocklist }}"
+    state: absent
+  when: ansible_os_family == 'RedHat'
+
+- name: Check /etc/default/sysstat
+  become: true
+  ansible.builtin.stat:
+    path: /etc/default/sysstat
+  register: default_sysstat
+  tags:
+    - sysstat
+
+- name: Enable sysstat collection on Ubuntu/Debian
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/default/sysstat
+    regexp: '^ENABLED='
+    line: 'ENABLED="true"'
+    mode: '0644'
+    state: present
+    create: false
+  when: default_sysstat.stat.exists
+  tags:
+    - sysstat
+
+- name: Ensure sysstat service is enabled
+  become: true
+  ansible.builtin.systemd:
+    name: sysstat
+    enabled: true
+    state: started
+  register: sysstat_service
+  failed_when:
+    - sysstat_service is failed
+    - "'Could not find the requested service' not in (sysstat_service.msg | default(''))"
+  tags:
+    - sysstat
+
+- name: Remove unused APT dependencies on Ubuntu/Debian
+  become: true
+  ansible.builtin.apt:
+    autoclean: true
+    autoremove: true
+  when: ansible_os_family == 'Debian'

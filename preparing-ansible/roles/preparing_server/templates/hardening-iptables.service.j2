@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Apply non-destructive hardening iptables chains
+After=network-online.target docker.service
+Wants=network-online.target
+Before=fail2ban.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/apply-hardening-iptables.sh
+
+[Install]
+WantedBy=multi-user.target

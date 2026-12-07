@@ -1,0 +1,51 @@
+---
+# Kubernetes / Kubespray node prerequisites (runs when workload_profile == 'kubernetes').
+- name: Kubespray | Persist required kernel modules
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/kubernetes.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      # Loaded at boot for Kubernetes / containerd networking
+      overlay
+      br_netfilter
+
+- name: Kubespray | Load br_netfilter and overlay kernel modules
+  become: true
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - br_netfilter
+    - overlay
+
+- name: Kubespray | Apply Kubernetes bridge, forwarding, and inotify sysctls
+  become: true
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    state: present
+    sysctl_file: /etc/sysctl.d/99-kubernetes.conf
+    reload: true
+    ignoreerrors: true
+  loop:
+    - { key: "net.bridge.bridge-nf-call-iptables", value: "1" }
+    - { key: "net.bridge.bridge-nf-call-ip6tables", value: "1" }
+    - { key: "net.ipv4.ip_forward", value: "1" }
+    - { key: "fs.inotify.max_user_watches", value: "524288" }
+    - { key: "fs.inotify.max_user_instances", value: "512" }
+
+- name: Kubespray | Disable swap at runtime
+  become: true
+  ansible.builtin.command: swapoff -a
+  when: ansible_swaptotal_mb is defined and (ansible_swaptotal_mb | int) > 0
+  changed_when: true
+
+- name: Kubespray | Comment out swap entries in /etc/fstab
+  become: true
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'

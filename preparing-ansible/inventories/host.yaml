@@ -1,0 +1,42 @@
+---
+# Default out-of-the-box target: Docker host on Ubuntu 22.04 LTS using user 'irisa'.
+# Replace RFC 5737 documentation IPs (192.0.2.x / 198.51.100.x) with your server IPs.
+all:
+  vars:
+    ansible_user: irisa               # Management SSH user (must exist with sudo on target)
+    ansible_port: 22                  # Active SSH port
+    # target_os: "ubuntu_22.04"       # ubuntu_22.04 | ubuntu_24.04 | ubuntu_26.04 | rocky_8 | rocky_9 | oracle_8 | oracle_9 | auto
+    # workload_profile: "docker"      # docker | kubernetes | base
+    # ssh_key_only_auth: false        # Set true once SSH keys are verified for 'irisa'
+
+  # Single-host example (default: Docker on Ubuntu 22.04 LTS)
+  hosts:
+    docker-01:
+      ansible_host: 192.0.2.10
+
+  # Grouped / batch example (uncomment to manage multiple hosts or profiles together)
+  # children:
+  #   docker_hosts:
+  #     vars:
+  #       target_os: "ubuntu_22.04"
+  #       workload_profile: "docker"
+  #     hosts:
+  #       docker-01: { ansible_host: 192.0.2.10 }
+  #       docker-02: { ansible_host: 192.0.2.11 }
+  #
+  #   k8s_cluster:
+  #     vars:
+  #       target_os: "ubuntu_24.04"
+  #       workload_profile: "kubernetes"
+  #       k8s_cluster_cidrs: ["10.0.0.0/24"]
+  #       k8s_pod_cidr: "10.244.0.0/16"
+  #       k8s_service_cidr: "10.96.0.0/12"
+  #     children:
+  #       k8s_masters:
+  #         vars: { k8s_role: "master" }
+  #         hosts:
+  #           k8s-master-01: { ansible_host: 198.51.100.11 }
+  #       k8s_workers:
+  #         vars: { k8s_role: "worker" }
+  #         hosts:
+  #           k8s-worker-01: { ansible_host: 198.51.100.21 }

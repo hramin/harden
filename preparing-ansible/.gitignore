@@ -1,0 +1,27 @@
+# Virtual environments & Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Shell, editor & local tool artifacts
+.bash_history
+.viminfo
+.claude/
+*.swp
+*.swo
+.DS_Store
+
+# Ansible runtime & secrets
+*.retry
+.ansible/
+*vault*.yml
+*vault*.yaml
+.vault_pass*
+
+# SSH keys & certificates (never commit credentials)
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+id_ecdsa*

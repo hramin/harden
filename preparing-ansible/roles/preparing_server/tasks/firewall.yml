@@ -1,0 +1,88 @@
+---
+- name: Stop and disable conflicting OS firewall service (ufw / firewalld)
+  become: true
+  ansible.builtin.service:
+    name: "{{ os_conflicting_firewall_service }}"
+    state: stopped
+    enabled: false
+  register: conflicting_fw
+  failed_when:
+    - conflicting_fw is failed
+    - "'Could not find the requested service' not in (conflicting_fw.msg | default(''))"
+
+- name: Ensure /etc/iptables directory exists
+  become: true
+  ansible.builtin.file:
+    path: /etc/iptables
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Deploy non-destructive iptables ruleset (validated before write)
+  become: true
+  ansible.builtin.template:
+    src: iptables.j2
+    dest: /etc/iptables/hardening.v4
+    owner: root
+    group: root
+    mode: '0640'
+    validate: /usr/sbin/iptables-restore --test --noflush %s
+  notify: Apply hardening iptables
+
+- name: Install atomic non-destructive iptables apply script
+  become: true
+  ansible.builtin.template:
+    src: apply-hardening-iptables.sh.j2
+    dest: /usr/local/sbin/apply-hardening-iptables.sh
+    owner: root
+    group: root
+    mode: '0750'
+  notify: Apply hardening iptables
+
+- name: Install systemd persistence unit for hardening iptables
+  become: true
+  ansible.builtin.template:
+    src: hardening-iptables.service.j2
+    dest: /etc/systemd/system/hardening-iptables.service
+    owner: root
+    group: root
+    mode: '0644'
+  register: iptables_unit
+
+- name: Enable hardening-iptables systemd service
+  become: true
+  ansible.builtin.systemd:
+    name: hardening-iptables.service
+    enabled: true
+    daemon_reload: "{{ iptables_unit.changed }}"
+  when: not ansible_check_mode
+
+- name: Check whether HARDEN_INPUT jump is currently active
+  become: true
+  ansible.builtin.command: /usr/sbin/iptables -t filter -C INPUT -j HARDEN_INPUT
+  register: harden_input_jump
+  changed_when: false
+  failed_when: false
+
+- name: Check whether DOCKER-USER jump is currently active on Docker hosts
+  become: true
+  ansible.builtin.command: /usr/sbin/iptables -t filter -C FORWARD -j DOCKER-USER
+  register: docker_user_jump
+  changed_when: false
+  failed_when: false
+  when:
+    - workload_profile == 'docker'
+    - docker_manage_docker_user | default(true) | bool
+
+- name: Apply hardening iptables chains when not yet attached
+  become: true
+  ansible.builtin.command: /usr/local/sbin/apply-hardening-iptables.sh
+  changed_when: true
+  when: >-
+    harden_input_jump.rc != 0
+    or (
+      workload_profile == 'docker'
+      and (docker_manage_docker_user | default(true) | bool)
+      and (docker_user_jump.rc | default(0)) != 0
+    )

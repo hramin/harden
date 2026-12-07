@@ -1,0 +1,65 @@
+---
+- name: Run preflight OS and profile checks
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Configure package manager hardening
+  ansible.builtin.import_tasks: packagemgmt.yml
+
+- name: Install required packages and remove blocklisted packages
+  ansible.builtin.import_tasks: packages.yml
+
+- name: Restrict compiler access
+  ansible.builtin.import_tasks: compilers.yml
+
+- name: Configure system limits and coredump policy
+  ansible.builtin.import_tasks: limits.yml
+
+- name: Configure hardened SSH
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Configure non-destructive iptables firewall
+  ansible.builtin.import_tasks: firewall.yml
+
+- name: Apply session timeout, banner, and fail2ban hardening
+  ansible.builtin.import_tasks: hardening.yml
+
+- name: Configure account and umask settings
+  ansible.builtin.import_tasks: account_settings.yml
+
+- name: Restrict cron and at access
+  ansible.builtin.import_tasks: cron.yml
+
+- name: Configure hosts.allow and hosts.deny
+  ansible.builtin.import_tasks: hosts.yml
+
+- name: Configure auditd and kernel audit boot parameters
+  ansible.builtin.import_tasks: auditd.yml
+
+- name: Disable unused kernel modules
+  ansible.builtin.import_tasks: kernel_modules.yml
+
+- name: Configure mount hardening
+  ansible.builtin.import_tasks: mount.yml
+
+- name: Configure systemd-resolved DNS
+  ansible.builtin.import_tasks: resolvedconf.yml
+
+- name: Configure cracklib password dictionary
+  ansible.builtin.import_tasks: password.yml
+
+- name: Configure journald, logrotate, and rsyslog
+  ansible.builtin.import_tasks: journalconf.yml
+
+- name: Apply kernel sysctl hardening
+  ansible.builtin.import_tasks: tuning.yml
+
+- name: Install Lynis auditing tool
+  ansible.builtin.import_tasks: lynis.yml
+
+- name: Apply Kubernetes / Kubespray node prerequisites
+  ansible.builtin.import_tasks: kubespray_prep.yml
+  when: workload_profile == 'kubernetes'
+
+- name: Apply Docker host optimizations
+  ansible.builtin.import_tasks: docker_prep.yml
+  when: workload_profile == 'docker'

@@ -1,0 +1,53 @@
+---
+# Ubuntu Server 22.04 LTS / 24.04 LTS / 26.04 LTS
+os_ssh_service: "ssh"
+os_conflicting_firewall_service: "ufw"
+os_update_cracklib_cmd: "update-cracklib"
+os_manage_systemd_resolved_default: true
+
+os_packages:
+  - sudo
+  - chrony
+  - fail2ban
+  - iptables
+  - auditd
+  - audispd-plugins
+  - libpwquality-common
+  - cracklib-runtime
+  - cron
+  - sysstat
+  - tcpdump
+  - curl
+  - wget
+  - vim
+  - nano
+  - bash-completion
+  - htop
+  - net-tools
+  - dnsutils
+  - unzip
+  - jq
+  - apparmor-utils
+  - logrotate
+  - xz-utils
+
+os_optional_packages: []
+
+# rsync and git intentionally kept for Ansible & operations
+os_packages_blocklist:
+  - apport*
+  - autofs
+  - avahi*
+  - beep
+  - pastebinit
+  - popularity-contest
+  - prelink
+  - rpcbind
+  - rsh*
+  - talk*
+  - telnet*
+  - tftp*
+  - whoopsie
+  - xinetd
+  - yp-tools
+  - ypbind

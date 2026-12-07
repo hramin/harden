@@ -1,0 +1,103 @@
+---
+- name: Check /etc/default/grub.d directory on Ubuntu/Debian
+  become: true
+  ansible.builtin.stat:
+    path: /etc/default/grub.d
+  register: grub_d_dir
+  when: ansible_os_family == 'Debian'
+
+- name: Configure kernel audit boot parameters in /etc/default/grub.d (Ubuntu/Debian)
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/default/grub.d/99-hardening-audit.cfg
+    line: 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX {{ grub_audit_cmdline }} {{ grub_audit_backlog_cmdline }}"'
+    state: present
+    create: true
+    mode: '0644'
+    owner: root
+    group: root
+  when:
+    - ansible_os_family == 'Debian'
+    - grub_d_dir.stat.exists
+    - grub_d_dir.stat.isdir
+  notify: Update grub
+
+- name: Check /etc/default/grub on Rocky/Oracle Linux
+  become: true
+  ansible.builtin.stat:
+    path: /etc/default/grub
+  register: grub_default_file
+  when: ansible_os_family == 'RedHat'
+
+- name: Check if audit boot parameters are already present in /etc/default/grub (RedHat)
+  become: true
+  ansible.builtin.command: grep -qE '^GRUB_CMDLINE_LINUX=.*audit=1' /etc/default/grub
+  register: grub_audit_present
+  changed_when: false
+  failed_when: grub_audit_present.rc > 1
+  when:
+    - ansible_os_family == 'RedHat'
+    - grub_default_file.stat.exists
+
+- name: Add kernel audit boot parameters to /etc/default/grub (RedHat)
+  become: true
+  ansible.builtin.replace:
+    path: /etc/default/grub
+    regexp: '^(GRUB_CMDLINE_LINUX="[^"]*)"$'
+    replace: '\1 {{ grub_audit_cmdline }} {{ grub_audit_backlog_cmdline }}"'
+  when:
+    - ansible_os_family == 'RedHat'
+    - grub_default_file.stat.exists
+    - grub_audit_present.rc == 1
+  notify: Update grub
+
+- name: Check /etc/audit/auditd.conf existence
+  become: true
+  ansible.builtin.stat:
+    path: /etc/audit/auditd.conf
+  register: auditd_conf_file
+
+- name: Configure /etc/audit/auditd.conf settings
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: "^{{ item.key }}\\s*="
+    line: "{{ item.key }} = {{ item.value }}"
+    mode: '0640'
+    state: present
+    create: false
+  loop:
+    - { key: "action_mail_acct", value: "{{ auditd_action_mail_acct }}" }
+    - { key: "admin_space_left_action", value: "{{ auditd_admin_space_left_action }}" }
+    - { key: "disk_error_action", value: "{{ auditd_disk_error_action }}" }
+    - { key: "disk_full_action", value: "{{ auditd_disk_full_action }}" }
+    - { key: "max_log_file", value: "{{ auditd_max_log_file }}" }
+    - { key: "max_log_file_action", value: "{{ auditd_max_log_file_action }}" }
+    - { key: "num_logs", value: "{{ auditd_num_logs }}" }
+    - { key: "space_left", value: "{{ auditd_space_left }}" }
+    - { key: "space_left_action", value: "{{ auditd_space_left_action }}" }
+  when: auditd_conf_file.stat.exists
+  notify: Restart auditd
+
+- name: Check /etc/audit/rules.d directory existence
+  become: true
+  ansible.builtin.stat:
+    path: /etc/audit/rules.d
+  register: auditd_rules_dir
+
+- name: Deploy hardened auditd rules
+  become: true
+  ansible.builtin.template:
+    src: hardening.rules.j2
+    dest: /etc/audit/rules.d/hardening.rules
+    backup: true
+    mode: '0600'
+    owner: root
+    group: root
+  when:
+    - auditd_apply_audit_rules | bool
+    - auditd_rules_dir.stat.exists
+    - auditd_rules_dir.stat.isdir
+  notify:
+    - Generate auditd rules
+    - Restart auditd

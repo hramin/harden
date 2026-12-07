@@ -1,0 +1,33 @@
+---
+- name: Locate installed compilers
+  become: true
+  ansible.builtin.find:
+    paths:
+      - /usr/local/sbin
+      - /usr/local/bin
+      - /usr/sbin
+      - /usr/bin
+      - /sbin
+      - /bin
+      - /snap/bin
+    patterns: "{{ compilers }}"
+    file_type: any
+    follow: true
+    recurse: true
+  register: compiler
+  tags:
+    - compilers
+
+- name: Restrict compiler binary access to root
+  become: true
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: '0750'
+    state: file
+    follow: true
+  loop: "{{ compiler.files }}"
+  when: not item.isdir
+  tags:
+    - compilers

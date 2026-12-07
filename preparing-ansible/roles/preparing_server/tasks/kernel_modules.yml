@@ -1,0 +1,83 @@
+---
+- name: Detect whether system booted with EFI
+  ansible.builtin.set_fact:
+    booted_with_efi: "{{ ansible_mounts | selectattr('mount', 'equalto', '/boot/efi') | list | length > 0 }}"
+
+- name: Build effective filesystem kernel module blocklist
+  ansible.builtin.set_fact:
+    effective_fs_modules_blocklist: >-
+      {{
+        ((fs_modules_blocklist + (['squashfs'] if (disable_squashfs | bool) else [])) | reject('equalto', 'vfat') | list | unique)
+        if (booted_with_efi | bool)
+        else ((fs_modules_blocklist + (['squashfs'] if (disable_squashfs | bool) else [])) | unique)
+      }}
+
+- name: Disable unused filesystem kernel modules
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/disablefs.conf
+    line: "install {{ item }} /bin/true"
+    mode: '0644'
+    owner: root
+    group: root
+    state: present
+    create: true
+  loop: "{{ effective_fs_modules_blocklist }}"
+
+- name: Ensure squashfs is not blocked when disable_squashfs is false
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/disablefs.conf
+    regexp: '^install\s+squashfs\s+'
+    state: absent
+  when: not (disable_squashfs | bool)
+
+- name: Disable unused miscellaneous kernel modules
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/disablemod.conf
+    line: "install {{ item }} /bin/true"
+    mode: '0644'
+    owner: root
+    group: root
+    state: present
+    create: true
+  loop: "{{ misc_modules_blocklist }}"
+
+- name: Disable unused network protocol kernel modules
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/disablenet.conf
+    line: "install {{ item }} /bin/true"
+    mode: '0644'
+    owner: root
+    group: root
+    state: present
+    create: true
+  loop: "{{ net_modules_blocklist }}"
+
+- name: Index already blacklisted kernel modules
+  environment:
+    PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  ansible.builtin.shell: |
+    set -o pipefail
+    modprobe -c | grep -o '^blacklist .*' | awk '{print $2}'
+  args:
+    executable: /bin/bash
+  changed_when: false
+  failed_when: modprobe_blacklist.rc > 1
+  register: modprobe_blacklist
+  when: block_blacklisted | bool
+
+- name: Block already blacklisted kernel modules
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/blockblacklisted.conf
+    line: "install {{ item }} /bin/true"
+    mode: '0644'
+    owner: root
+    group: root
+    state: present
+    create: true
+  loop: "{{ modprobe_blacklist.stdout_lines | default([]) | sort | unique }}"
+  when: block_blacklisted | bool

@@ -1,0 +1,67 @@
+---
+- name: Deploy /etc/systemd/journald.conf
+  become: true
+  ansible.builtin.template:
+    src: journald.conf.j2
+    dest: /etc/systemd/journald.conf
+    backup: true
+    mode: '0644'
+    owner: root
+    group: root
+  notify: Restart systemd-journald
+
+- name: Deploy /etc/logrotate.conf
+  become: true
+  ansible.builtin.template:
+    src: logrotate.conf.j2
+    dest: /etc/logrotate.conf
+    backup: true
+    mode: '0644'
+    owner: root
+    group: root
+
+- name: Check /etc/rsyslog.conf existence
+  become: true
+  ansible.builtin.stat:
+    path: /etc/rsyslog.conf
+  register: rsyslogconf
+
+- name: Check existing FileCreateMode directive in /etc/rsyslog.conf
+  become: true
+  ansible.builtin.command: grep '^\$FileCreateMode' /etc/rsyslog.conf
+  register: rsyslog_filecreatemode
+  changed_when: false
+  failed_when: rsyslog_filecreatemode.rc > 1
+  when: rsyslogconf.stat.exists
+
+- name: Enforce FileCreateMode 0600 in /etc/rsyslog.conf
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/rsyslog.conf
+    regexp: '^\$FileCreateMode'
+    line: '$FileCreateMode 0600'
+    mode: '0640'
+    state: present
+    create: false
+  when:
+    - rsyslogconf.stat.exists
+    - rsyslog_filecreatemode.rc | default(1) == 0
+
+- name: Check /etc/rsyslog.d directory existence
+  become: true
+  ansible.builtin.stat:
+    path: /etc/rsyslog.d
+  register: rsyslogd_dir
+
+- name: Enforce FileCreateMode 0600 in /etc/rsyslog.d/99-filecreatemode.conf
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/rsyslog.d/99-filecreatemode.conf
+    regexp: '^\$FileCreateMode'
+    line: '$FileCreateMode 0600'
+    mode: '0644'
+    state: present
+    create: true
+  when:
+    - rsyslogd_dir.stat.exists
+    - rsyslogd_dir.stat.isdir

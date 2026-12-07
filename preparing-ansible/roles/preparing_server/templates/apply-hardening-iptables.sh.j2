@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Atomically applies dedicated hardening iptables chains without flushing nat,
+# FORWARD, DOCKER*, KUBE-*, or CNI-* chains. Strictly idempotent.
+set -euo pipefail
+
+RULES_FILE="/etc/iptables/hardening.v4"
+IPTABLES="/usr/sbin/iptables"
+IPTABLES_RESTORE="/usr/sbin/iptables-restore"
+
+if [ ! -f "${RULES_FILE}" ]; then
+  echo "Rules file not found: ${RULES_FILE}" >&2
+  exit 1
+fi
+
+"${IPTABLES_RESTORE}" --test --noflush "${RULES_FILE}"
+"${IPTABLES_RESTORE}" --noflush "${RULES_FILE}"
+
+# Idempotently attach jump rules (zero duplicates on repeated runs)
+"${IPTABLES}" -t mangle -C PREROUTING -j HARDEN_MANGLE 2>/dev/null || \
+  "${IPTABLES}" -t mangle -A PREROUTING -j HARDEN_MANGLE
+
+"${IPTABLES}" -t filter -C INPUT -j HARDEN_INPUT 2>/dev/null || \
+  "${IPTABLES}" -t filter -A INPUT -j HARDEN_INPUT
+
+{% if workload_profile == 'docker' and (docker_manage_docker_user | default(true) | bool) %}
+"${IPTABLES}" -t filter -C FORWARD -j DOCKER-USER 2>/dev/null || \
+  "${IPTABLES}" -t filter -I FORWARD 1 -j DOCKER-USER
+{% endif %}

@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+
+* hard maxlogins 10
+* hard core 0
+* soft nofile {{ limit_nofile_soft }}
+* hard nofile {{ limit_nofile_hard }}
+* soft nproc {{ limit_nproc_soft }}
+* hard nproc {{ limit_nproc_hard }}

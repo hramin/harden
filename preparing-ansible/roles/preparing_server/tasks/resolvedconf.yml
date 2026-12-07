@@ -1,0 +1,21 @@
+---
+- name: Check /etc/systemd/resolved.conf parent directory
+  become: true
+  ansible.builtin.stat:
+    path: /etc/systemd
+  register: systemd_etc_dir
+  when: manage_systemd_resolved | default(os_manage_systemd_resolved_default) | bool
+
+- name: Deploy /etc/systemd/resolved.conf
+  become: true
+  ansible.builtin.template:
+    src: resolved.conf.j2
+    dest: /etc/systemd/resolved.conf
+    backup: true
+    mode: '0644'
+    owner: root
+    group: root
+  when:
+    - manage_systemd_resolved | default(os_manage_systemd_resolved_default) | bool
+    - systemd_etc_dir.stat.exists
+  notify: Restart systemd-resolved

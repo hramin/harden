@@ -1,0 +1,52 @@
+---
+- name: Stop and disable postfix if installed
+  become: true
+  ansible.builtin.service:
+    name: postfix
+    state: stopped
+    enabled: false
+  register: postfix_service
+  failed_when:
+    - postfix_service is failed
+    - "'Could not find the requested service' not in (postfix_service.msg | default(''))"
+
+- name: Deploy idle shell session timeout configuration
+  become: true
+  ansible.builtin.template:
+    src: timeout.j2
+    dest: /etc/profile.d/timeout-settings.sh
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Remove legacy misspelled timeout profile script if present
+  become: true
+  ansible.builtin.file:
+    path: /etc/profile.d/timout-settings.sh
+    state: absent
+
+- name: Deploy SSH login warning banner
+  become: true
+  ansible.builtin.copy:
+    src: ssh_banner
+    dest: /etc/issue
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Check whether fail2ban configuration directory exists
+  become: true
+  ansible.builtin.stat:
+    path: /etc/fail2ban
+  register: fail2ban_dir
+
+- name: Deploy fail2ban local configuration
+  become: true
+  ansible.builtin.template:
+    src: fail2ban.j2
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: '0644'
+  when: fail2ban_dir.stat.exists and fail2ban_dir.stat.isdir
+  notify: Restart fail2ban

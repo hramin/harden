@@ -1,0 +1,175 @@
+# {{ ansible_managed }}
+# Non-destructive iptables ruleset (applied via iptables-restore --noflush).
+# Manages ONLY dedicated hardening chains (HARDEN_MANGLE, HARDEN_INPUT, and
+# DOCKER-USER on Docker hosts). NEVER flushes nat, FORWARD, DOCKER*, KUBE-*, or CNI-* chains.
+{% set _ipt = iptables | default({}, true) -%}
+{% set _profile = workload_profile | default('base') -%}
+{% set _ssh_port = ((sshd_config | default({}, true)).Port | default(ansible_port | default(22))) | string | trim -%}
+{% set _trusted_ips = (_ipt.trusted_ips | default([], true)) + (_ipt.trusted_IP | default([], true)) -%}
+{% set _trusted_cidrs = (_ipt.trusted_cidrs | default([], true)) + (_ipt.trusted_Range | default([], true)) -%}
+{% set _extra_ifaces = (_ipt.extra_trusted_interfaces | default([], true)) + (_ipt.network_adapter_access | default([], true)) -%}
+{% set _all_ifaces = ['lo']
+    + (k8s_trusted_interfaces | default([], true) if _profile == 'kubernetes' else [])
+    + (docker_trusted_interfaces | default([], true) if _profile == 'docker' else [])
+    + _extra_ifaces -%}
+{% set _docker_ifaces = ['lo'] + (docker_trusted_interfaces | default([], true)) + _extra_ifaces -%}
+{% macro emit_input_rule(entry, default_proto='tcp', extra_sources=None) -%}
+{% if entry is mapping -%}
+{% set raw_port = (entry.port | string) | trim -%}
+{% set proto = (entry.proto | default(entry.protocol | default(default_proto)) | string) | lower | trim -%}
+{% set entry_sources = ([entry.source] if entry.source is defined and entry.source else []) + (entry.sources | default([], true)) -%}
+{% else -%}
+{% set parts = ((entry | string) | trim).split('/') -%}
+{% set raw_port = parts[0] | trim -%}
+{% set proto = (parts[1] | lower | trim) if parts | length > 1 else default_proto -%}
+{% set entry_sources = [] -%}
+{% endif -%}
+{% set port_spec = raw_port | replace('-', ':') -%}
+{% set protos = ['tcp', 'udp'] if proto == 'both' else [proto] -%}
+{% set sources = entry_sources if (entry_sources | length > 0) else (extra_sources if (extra_sources is not none and extra_sources | length > 0) else ['']) -%}
+{% for src in sources -%}
+{% for p in protos -%}
+{% set src_flag = ('-s ' ~ (src | string | trim) ~ ' ') if (src | string | trim) != '' else '' -%}
+{% if ',' in port_spec -%}
+-A HARDEN_INPUT {{ src_flag }}-p {{ p }} -m multiport --dports {{ port_spec }} -j ACCEPT
+{% else -%}
+-A HARDEN_INPUT {{ src_flag }}-p {{ p }} -m {{ p }} --dport {{ port_spec }} -j ACCEPT
+{% endif -%}
+{% endfor -%}
+{% endfor -%}
+{% endmacro -%}
+{% macro emit_docker_user_rule(entry, default_proto='tcp') -%}
+{% if entry is mapping -%}
+{% set raw_port = (entry.port | string) | trim -%}
+{% set proto = (entry.proto | default(entry.protocol | default(default_proto)) | string) | lower | trim -%}
+{% set entry_sources = ([entry.source] if entry.source is defined and entry.source else []) + (entry.sources | default([], true)) -%}
+{% else -%}
+{% set parts = ((entry | string) | trim).split('/') -%}
+{% set raw_port = parts[0] | trim -%}
+{% set proto = (parts[1] | lower | trim) if parts | length > 1 else default_proto -%}
+{% set entry_sources = [] -%}
+{% endif -%}
+{% set port_tokens = (raw_port | replace('-', ':')).split(',') -%}
+{% set protos = ['tcp', 'udp'] if proto == 'both' else [proto] -%}
+{% set sources = entry_sources if (entry_sources | length > 0) else [''] -%}
+{% for src in sources -%}
+{% for p in protos -%}
+{% for tok in port_tokens -%}
+{% set src_flag = ('-s ' ~ (src | string | trim) ~ ' ') if (src | string | trim) != '' else '' -%}
+-A DOCKER-USER {{ src_flag }}-p {{ p }} -m conntrack --ctorigdstport {{ tok | trim }} -j RETURN
+{% endfor -%}
+{% endfor -%}
+{% endfor -%}
+{% endmacro -%}
+*mangle
+:HARDEN_MANGLE - [0:0]
+-F HARDEN_MANGLE
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG NONE -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,SYN FIN,SYN -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags SYN,RST SYN,RST -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,RST FIN,RST -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,ACK FIN -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags ACK,URG URG -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags PSH,ACK PSH -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG FIN,SYN,RST,PSH,ACK,URG -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG FIN,PSH,URG -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG FIN,SYN,PSH,URG -j DROP
+-A HARDEN_MANGLE -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG FIN,SYN,RST,ACK,URG -j DROP
+COMMIT
+*filter
+:HARDEN_INPUT - [0:0]
+{% if _profile == 'docker' and (docker_manage_docker_user | default(true) | bool) %}
+:DOCKER-USER - [0:0]
+{% endif %}
+-F HARDEN_INPUT
+-A HARDEN_INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+{% for net in _all_ifaces | unique %}
+-A HARDEN_INPUT -i {{ net }} -j ACCEPT
+{% endfor %}
+# SSH access (always preserved; keeps ansible_port open during port transitions)
+-A HARDEN_INPUT -p tcp -m tcp --dport {{ _ssh_port }} -m comment --comment "Allow SSH" -j ACCEPT
+{% if ansible_port is defined and (ansible_port | string | trim) != _ssh_port %}
+-A HARDEN_INPUT -p tcp -m tcp --dport {{ ansible_port | string | trim }} -m comment --comment "Allow active Ansible SSH" -j ACCEPT
+{% endif %}
+# Trusted admin IPs and CIDRs
+{% for ip in _trusted_ips | unique %}
+-A HARDEN_INPUT -s {{ ip }} -m comment --comment "Trusted IP" -j ACCEPT
+{% endfor %}
+{% for cidr in _trusted_cidrs | unique %}
+-A HARDEN_INPUT -s {{ cidr }} -m comment --comment "Trusted CIDR" -j ACCEPT
+{% endfor %}
+{% if _profile == 'kubernetes' %}
+# Kubernetes internal cluster & CNI traffic (scoped to cluster/trusted CIDRs, never 0.0.0.0/0)
+{% if k8s_pod_cidr | default('') | trim != '' %}
+-A HARDEN_INPUT -s {{ k8s_pod_cidr | trim }} -m comment --comment "K8s Pod CIDR" -j ACCEPT
+{% endif %}
+{% if k8s_service_cidr | default('') | trim != '' %}
+-A HARDEN_INPUT -s {{ k8s_service_cidr | trim }} -m comment --comment "K8s Service CIDR" -j ACCEPT
+{% endif %}
+{% for cidr in k8s_cluster_cidrs | default([], true) | unique %}
+{% if k8s_role | default('all') in ['master', 'all'] %}
+-A HARDEN_INPUT -s {{ cidr }} -p tcp -m tcp --dport 6443 -m comment --comment "K8s apiserver" -j ACCEPT
+-A HARDEN_INPUT -s {{ cidr }} -p tcp -m tcp --dport 2379:2380 -m comment --comment "K8s etcd" -j ACCEPT
+-A HARDEN_INPUT -s {{ cidr }} -p tcp -m tcp --dport 10257 -m comment --comment "K8s controller-manager" -j ACCEPT
+-A HARDEN_INPUT -s {{ cidr }} -p tcp -m tcp --dport 10259 -m comment --comment "K8s scheduler" -j ACCEPT
+{% endif %}
+-A HARDEN_INPUT -s {{ cidr }} -p tcp -m tcp --dport 10250 -m comment --comment "K8s kubelet" -j ACCEPT
+-A HARDEN_INPUT -s {{ cidr }} -p tcp -m tcp --dport 10256 -m comment --comment "K8s kube-proxy" -j ACCEPT
+-A HARDEN_INPUT -s {{ cidr }} -p udp -m udp --dport 8472 -m comment --comment "K8s VXLAN/Flannel" -j ACCEPT
+-A HARDEN_INPUT -s {{ cidr }} -p udp -m udp --dport 4789 -m comment --comment "K8s VXLAN/Calico" -j ACCEPT
+{% endfor %}
+{% if k8s_role | default('all') in ['master', 'all'] %}
+{% for cidr in k8s_apiserver_allowed_cidrs | default([], true) | unique %}
+-A HARDEN_INPUT -s {{ cidr }} -p tcp -m tcp --dport 6443 -m comment --comment "K8s apiserver admin" -j ACCEPT
+{% endfor %}
+{% endif %}
+{% if (k8s_nodeport_enabled | default(true) | bool) and (k8s_role | default('all') in ['worker', 'all']) %}
+# Kubernetes NodePorts
+{% if k8s_nodeport_range | default('') | trim != '' %}
+{{ emit_input_rule(k8s_nodeport_range | trim, 'tcp', k8s_nodeport_allowed_cidrs | default([], true)) | trim }}
+{% endif %}
+{% for np in k8s_nodeport_ports | default([], true) %}
+{{ emit_input_rule(np, 'tcp', k8s_nodeport_allowed_cidrs | default([], true)) | trim }}
+{% endfor %}
+{% endif %}
+{% endif %}
+# Explicitly allowed host ports
+{% for tcp in _ipt.tcp_port_access | default([], true) %}
+{{ emit_input_rule(tcp, 'tcp') | trim }}
+{% endfor %}
+{% for udp in _ipt.udp_port_access | default([], true) %}
+{{ emit_input_rule(udp, 'udp') | trim }}
+{% endfor %}
+{% for port_entry in _ipt.allowed_ports | default([], true) %}
+{{ emit_input_rule(port_entry, 'tcp') | trim }}
+{% endfor %}
+-A HARDEN_INPUT -j DROP
+{% if _profile == 'docker' and (docker_manage_docker_user | default(true) | bool) %}
+# Non-destructive Docker external port policy (preserves container outbound & bridge/overlay networks)
+-F DOCKER-USER
+-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+{% for net in _docker_ifaces | unique %}
+-A DOCKER-USER -i {{ net }} -j RETURN
+{% endfor %}
+{% for ip in _trusted_ips | unique %}
+-A DOCKER-USER -s {{ ip }} -m comment --comment "Trusted IP (Docker)" -j RETURN
+{% endfor %}
+{% for cidr in _trusted_cidrs | unique %}
+-A DOCKER-USER -s {{ cidr }} -m comment --comment "Trusted CIDR (Docker)" -j RETURN
+{% endfor %}
+{% for tcp in _ipt.tcp_port_access | default([], true) %}
+{{ emit_docker_user_rule(tcp, 'tcp') | trim }}
+{% endfor %}
+{% for udp in _ipt.udp_port_access | default([], true) %}
+{{ emit_docker_user_rule(udp, 'udp') | trim }}
+{% endfor %}
+{% for port_entry in _ipt.allowed_ports | default([], true) %}
+{{ emit_docker_user_rule(port_entry, 'tcp') | trim }}
+{% endfor %}
+{% if docker_restrict_external_ports | default(true) | bool %}
+-A DOCKER-USER -j DROP
+{% else %}
+-A DOCKER-USER -j RETURN
+{% endif %}
+{% endif %}
+COMMIT

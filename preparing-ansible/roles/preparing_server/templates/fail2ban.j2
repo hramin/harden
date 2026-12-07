@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Minimal Fail2ban local override — compatible with Ubuntu 22.04–26.04 & Rocky/Oracle 8/9.
+{% set _f2b = fail2ban | default({}, true) %}
+{% set _ssh_port = ((sshd_config | default({}, true)).Port | default(ansible_port | default(22))) | string | trim %}
+{% set _extra_ignore = _f2b.ignoreip | default([], true) %}
+
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1{% if _extra_ignore | length > 0 %} {{ _extra_ignore | join(' ') }}{% endif %}
+
+bantime = {{ _f2b.bantime | default('10m') }}
+findtime = {{ _f2b.findtime | default('10m') }}
+maxretry = {{ _f2b.maxretry | default(5) }}
+backend = systemd
+banaction = iptables-multiport
+
+[sshd]
+enabled = true
+port = {{ _ssh_port }}
+backend = systemd

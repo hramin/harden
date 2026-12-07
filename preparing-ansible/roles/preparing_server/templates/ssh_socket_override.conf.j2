@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Ensures systemd ssh.socket (Ubuntu 24.04+ / 26.04+) listens on the configured SSH port.
+[Socket]
+ListenStream=
+ListenStream={{ ssh_listen_address }}:{{ ssh_effective_port }}
